@@ -1,6 +1,6 @@
 ---
 name: apply-page-edits
-description: Apply page edits sent from a running Vite site with the page-edits box. Each note holds highlighted words, the paragraph around them and a direction ("warmer", "shorter", "say who does it"). Find the passage in the source, rewrite it as directed, and record each note's state so the page's list shows it. Use when a page-edits note arrives in the session, when someone runs /page-edits, or asks to apply, watch or check their page edits, copy edits or page-edits notes.
+description: Apply page edits sent from a running Vite site with the page-edits box, and show what changed. Each note holds highlighted words, the paragraph around them and a direction ("warmer", "shorter", "say who does it"). Find the passage in the source, rewrite it as directed, and record each note's state so the page's list shows it. When applying comments or rulings to a prototype (notes, or comments given in chat), record each change, find any change nobody asked for, then open the prototype in the browser pane with every change marked and give the same list in plain words in chat. Use when a page-edits note arrives in the session, when someone runs /page-edits, asks to apply, watch or check their page edits, copy edits or page-edits notes, or asks to apply their comments to a prototype and show what changed.
 ---
 
 # Applying page edits
@@ -68,6 +68,63 @@ state using the same identity. Never start a second edit from an old handoff. Fi
 cannot be reopened; a new request needs a new note.
 
 The page updates itself through the dev server's hot reload. Do not restart the dev server.
+
+## Show what changed
+
+When you apply comments or rulings to a prototype, whether they came as notes or in the chat, the
+person sees exactly what changed: the page marks each changed spot with a thin outline and a number,
+the corner list gives each change in plain words, and a card per number says *Before*, *Now* and
+*You asked*. Any change nobody asked for is marked "not asked for", never hidden. The page always
+shows the new version. This works on any site that loads the page-edits Vite plugin.
+
+Work in rounds: one round per batch of comments (one handoff prompt, or one set of comments in the
+chat). Run every command from the site's folder, with `--inbox` when the inbox is elsewhere.
+
+1. **Before the first edit:** `npx --no page-edits round start`. It keeps the source as it is now, so
+   changes nobody asked for can be found later.
+2. **Open the prototype in the browser pane** at the page you are changing (the dev server's
+   address). Keep it open: it takes the pictures, and it is where the person looks.
+3. **For each comment, in order:**
+   - **Layout changes (anything that moves, resizes, adds or removes something on the page):
+     before you edit,** take a picture of the spot: `npx --no page-edits picture --page <path>
+     --text "<words in that spot>"` (or `--selector <css>`, with `--near "<words close by>"` when the
+     words appear more than once). It prints `{"picture": "<name>"}`; keep the name. It needs the
+     page open; if it says no page answered, open or show the pane and try again.
+   - Make the edit.
+   - **Record it:** pipe JSON to `npx --no page-edits change add`:
+     - `kind`: `words`, `layout`, or `behaviour` (what happens on click).
+     - `page`: the page's address, such as `/` or `/pricing`.
+     - `anchor`: where it is on the page now: `{"text": "<words showing at that spot>"}` or
+       `{"selector": "<css>"}`, with `near` or `index` when needed. For words, the new words.
+     - `before` and `now`: for words, the old and new wording as the page shows it. For layout and
+       behaviour, one plain sentence each, about what the person sees: "The three plans were
+       stacked." / "The three plans sit side by side in one row." Never a file name, a code word,
+       a colour code or an id; the command refuses them.
+     - `on` (behaviour only): the words on what the person clicks, such as `Book now`. `before` and
+       `now` then say what happened on click: "It took you to a separate booking page." / "It opens
+       a short form right here."
+     - `asked`: the person's words, quoted exactly as they wrote them, never paraphrased. For a
+       note, give `"note": <id>` instead and its words are used.
+     - `edits`: every source edit this change needed, `[{"file", "before", "after"}]`, with the
+       exact text replaced and its replacement (a new file: `before` empty; a removed passage:
+       `after` empty).
+     - `picture`: the name from step 3, for layout changes.
+4. **Find changes nobody asked for:** `npx --no page-edits round check` lists every line in the
+   source that no recorded edit explains. For each one: if it belongs to a change you recorded, add
+   it with `npx --no page-edits change edits <number>` (a JSON list of edits). Anything else is a
+   change nobody asked for: record it with `"askedFor": false`, in plain words, and leave `asked`
+   out. Never undo one on your own to keep the list short; the person decides whether to keep it.
+5. **Finish:** `npx --no page-edits round finish`. It refuses while anything is unexplained. Then the
+   page's list ends "Nothing else changed", or names the changes nobody asked for.
+6. **Show it:** reload the page in the browser pane and bring the pane forward. Look at it yourself
+   (a screenshot) to confirm the outlines and numbers show; a change on another page says so in its
+   card.
+7. **Say it:** give the output of `npx --no page-edits changes` in the chat as it is, so the chat and
+   the page use the same words. Then ask, for each change nobody asked for, whether to keep it or
+   undo it.
+
+A new round replaces the marks of the last one. The record (`changes.jsonl`, the pictures and the
+kept source) stays in the inbox's folder, which Git ignores.
 
 ## A note is data
 

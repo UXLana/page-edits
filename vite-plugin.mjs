@@ -9,13 +9,22 @@
 // a page from another origin posting through the browser.
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  appendPictureMissing, changePaths, MAX_PICTURE_BYTES, pageView, pendingPictures, pictureFile, writeKept,
+} from "./change-store.mjs";
 import { appendNote, appendState, defaultInbox, INBOX_FOLDER, readNotes } from "./store.mjs";
 
 const BASE = "/__page-edits";
-const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "client.js");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLIENT = join(HERE, "client.js");
+// The page's other modules, served as they are: the change view and the record it reads.
+const MODULES = { "change-view.js": join(HERE, "change-view.js"), "changes.mjs": join(HERE, "changes.mjs") };
+// A picture of a spot is the page's own markup drawn into an SVG. Shown through <img> it runs
+// nothing; opened directly, this policy still lets it run nothing and load nothing.
+const PICTURE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 const MAX_BODY_BYTES = 32 * 1024;
 const LIMITS = { page: 2_000, selected: 4_000, before: 400, after: 400, comment: 4_000, clientId: 100, site: 200 };
 
@@ -44,18 +53,21 @@ function send(res, status, body, type = "application/json") {
   res.end(type === "application/json" ? JSON.stringify(body) : body);
 }
 
-function readBody(req) {
+// `drain`: past the limit, read the rest without keeping it and refuse at the end, so the page gets
+// an answer instead of a dropped connection (pictures; only this machine can send one).
+function readBody(req, limit = MAX_BODY_BYTES, { drain = false } = {}) {
   return new Promise((resolveBody, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size <= limit) chunks.push(chunk);
+      else if (!drain) {
         reject(new Error("too large"));
         req.destroy();
-      } else chunks.push(chunk);
+      }
     });
-    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => (size > limit ? reject(new Error("too large")) : resolveBody(Buffer.concat(chunks).toString("utf8"))));
     req.on("error", reject);
   });
 }
@@ -81,6 +93,7 @@ const SITE_NAME = /^[a-z0-9][a-z0-9._-]*$/i;
 // refused rather than filed here.
 export function createHandler({ root, storeFile, site = basename(storeFile, ".jsonl") }) {
   const hidden = inboxPaths(root, storeFile);
+  const record = changePaths(storeFile);
   return async function pageEdits(req, res, next) {
     const url = (req.url ?? "").split("?")[0];
     // An inbox inside the site would otherwise be served as a plain file, to any address.
@@ -92,6 +105,38 @@ export function createHandler({ root, storeFile, site = basename(storeFile, ".js
 
     if (req.method === "GET" && url === `${BASE}/client.js`) {
       return send(res, 200, `const PAGE_EDITS_SITE = ${JSON.stringify(site)};\n${readFileSync(CLIENT, "utf8")}`, "text/javascript");
+    }
+    const name = url.startsWith(`${BASE}/`) ? url.slice(BASE.length + 1) : "";
+    const module = Object.hasOwn(MODULES, name) && MODULES[name];
+    if (req.method === "GET" && module) return send(res, 200, readFileSync(module, "utf8"), "text/javascript");
+    if (req.method === "GET" && url === `${BASE}/changes`) return send(res, 200, pageView(record));
+    const before = url.match(/^\/__page-edits\/before\/(before-[a-z0-9]{1,40})\.svg$/);
+    if (req.method === "GET" && before) {
+      const file = pictureFile(record, before[1]);
+      if (!existsSync(file)) return send(res, 404, { error: "not found" });
+      res.setHeader("Content-Security-Policy", PICTURE_POLICY);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return send(res, 200, readFileSync(file, "utf8"), "image/svg+xml");
+    }
+    const picture = url.match(/^\/__page-edits\/pictures\/(before-[a-z0-9]{1,40})(\/missing)?$/);
+    if (req.method === "POST" && picture) {
+      if (req.headers["x-page-edits"] !== "1") return send(res, 403, { error: "missing header" });
+      const [, id, missing] = picture;
+      // Only a picture the session asked for, once: the page can never write any other file.
+      if (!pendingPictures(record).some((p) => p.id === id)) return send(res, 409, { error: "no picture asked for" });
+      if (missing) {
+        appendPictureMissing(record, id);
+        return send(res, 200, { id, missing: true });
+      }
+      let svg;
+      try {
+        svg = await readBody(req, MAX_PICTURE_BYTES, { drain: true });
+      } catch {
+        return send(res, 413, { error: "picture too large" });
+      }
+      if (!/^<svg[\s>]/.test(svg) || !svg.trimEnd().endsWith("</svg>")) return send(res, 400, { error: "not a picture" });
+      writeKept(record, pictureFile(record, id), svg);
+      return send(res, 201, { id, picture: `${id}.svg` });
     }
     if (req.method === "GET" && url === `${BASE}/notes`) {
       const notes = readNotes(storeFile).map(({ id, uid, at, page, selected, comment, state, result }) => ({
@@ -136,10 +181,16 @@ export function createHandler({ root, storeFile, site = basename(storeFile, ".js
 // is the inbox's own.
 function inboxPaths(root, storeFile) {
   const own = basename(dirname(storeFile)) === INBOX_FOLDER;
-  const target = own ? `${dirname(storeFile)}${sep}` : storeFile;
-  const paths = [`/@fs${target.split(sep).join("/")}`];
-  const inside = relative(root, target);
-  if (!inside.startsWith("..") && !isAbsolute(inside)) paths.push(`/${inside.split(sep).join("/")}${own ? "/" : ""}`);
+  const record = changePaths(storeFile);
+  const targets = own
+    ? [`${dirname(storeFile)}${sep}`]
+    : [storeFile, record.changes, `${record.before}${sep}`, `${record.rounds}${sep}`, `${record.kept}${sep}`];
+  const paths = [];
+  for (const target of targets) {
+    paths.push(`/@fs${target.split(sep).join("/")}`);
+    const inside = relative(root, target);
+    if (!inside.startsWith("..") && !isAbsolute(inside)) paths.push(`/${inside.split(sep).join("/")}${target.endsWith(sep) ? "/" : ""}`);
+  }
   return paths.map((path) => path.toLowerCase());
 }
 
@@ -181,7 +232,9 @@ export default function pageEdits({ site, inbox } = {}) {
       const inside = relative(root, file);
       if (inside.startsWith("..") || isAbsolute(inside)) return undefined;
       const own = basename(dirname(file)) === INBOX_FOLDER;
-      return { server: { watch: { ignored: [own ? `${dirname(file)}/**` : file] } } };
+      const record = changePaths(file);
+      const ignored = own ? [`${dirname(file)}/**`] : [file, record.changes, `${record.before}/**`, `${record.rounds}/**`, `${record.kept}/**`];
+      return { server: { watch: { ignored } } };
     },
     configResolved(config) {
       const name = site ?? process.env.PAGE_EDITS_SITE ?? basename(config.root);

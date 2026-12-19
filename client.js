@@ -72,7 +72,7 @@
           --queued: #b0b0bb; --applying: #f0b54a; --done: #6fd492; --stop: #ff8a80; }
       }
       .surface { position: fixed; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
-        border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+        border-radius: 10px; }
       button { cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
         min-height: 28px; padding: 4px 10px; }
       button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
@@ -147,6 +147,7 @@
   const clearing = new Set();
   const clearErrors = new Map();
   let shown = 0; // notes in the list at the last render, to bring a new one into view
+  let changeView = null; // the change view, once it has loaded
 
   const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
   const squashSpace = (text) => text.replace(/\s+/g, " ").trim();
@@ -357,7 +358,9 @@
     const finished = all.filter((n) => FINAL.has(n.state)).slice(-KEEP_FINISHED);
     const notes = all.filter((n) => !FINAL.has(n.state) || finished.includes(n));
     // Keep the queue toggle available after clearing the last item, so keyboard focus has a home.
-    list.hidden = all.length === 0 && serverNotes.length === 0;
+    const noNotes = all.length === 0 && serverNotes.length === 0;
+    toggle.hidden = noNotes;
+    list.hidden = noNotes && !changeView?.hasContent();
     warn.hidden = outboxSaved || !outbox.some((n) => !n.refused);
     toggle.textContent = `Notes · ${open ? `${open} in progress` : "all handled"} · ${all.length} total`;
     items.replaceChildren(
@@ -502,6 +505,13 @@
   if (saved?.selected) openComposer(saved, saved.comment ?? "");
   setListOpen(store("local", OPEN_KEY) ?? true);
   render();
+  // The change view: what a session changed, marked on the page. It loads apart, so the comment box
+  // keeps working if it cannot.
+  import(`${BASE}/change-view.js`)
+    .then(({ mountChangeView }) => {
+      changeView = mountChangeView({ root, host, panel: list, announce, onContent: render });
+    })
+    .catch(() => {});
   poll();
   flush();
 })();

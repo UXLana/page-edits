@@ -22,7 +22,9 @@ export function defaultInbox(root) {
   return join(root, INBOX_FOLDER, "notes.jsonl");
 }
 
-function append(file, event) {
+// Appends one event to a JSON-lines file. In the default `.page-edits` folder it first writes the
+// folder's own `.gitignore`, so nothing in it is ever committed.
+export function appendLine(file, event) {
   const folder = dirname(file);
   mkdirSync(folder, { recursive: true });
   const ignore = join(folder, ".gitignore");
@@ -60,7 +62,7 @@ export function appendNote(file, fields, now = new Date()) {
     after: fields.after ?? "",
     comment: fields.comment,
   };
-  append(file, note);
+  appendLine(file, note);
   return readNotes(file).find((n) => n.uid === note.uid || (note.clientId && n.clientId === note.clientId));
 }
 
@@ -78,7 +80,7 @@ export function appendState(file, id, state, result = null, now = new Date(), ex
   if (state === "queued" || (state === "applying" && note.state !== "queued")) throw new Error(`page-edits: note ${id} is already ${note.state}; it cannot be claimed again`);
   if (state === "cancelled" && note.state !== "queued") throw new Error(`page-edits: note ${id} has already started or finished; it cannot be cleared`);
   const eventId = randomUUID();
-  append(file, { type: "state", id, noteUid: note.uid ?? null, noteAt: note.at, eventId, state, result, at: now.toISOString() });
+  appendLine(file, { type: "state", id, noteUid: note.uid ?? null, noteAt: note.at, eventId, state, result, at: now.toISOString() });
   const accepted = readNotes(file).find((n) => n.id === id);
   if (accepted?.stateEventId !== eventId) {
     throw new Error(`page-edits: note ${id} is now ${accepted?.state ?? "unavailable"}; this action was not accepted`);

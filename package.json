@@ -1,6 +1,6 @@
 {
   "name": "page-edits",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Highlight copy on your running Vite site, type what should change and keep going, while a Claude Code or Codex session rewrites it in the source.",
   "keywords": ["vite-plugin", "copywriting", "copy-editing", "content", "claude-code", "codex"],
   "homepage": "https://github.com/UXLana/page-edits#readme",
@@ -16,6 +16,10 @@
   "types": "./index.d.ts",
   "bin": { "page-edits": "cli.mjs" },
   "files": [
+    "change-receiver.mjs",
+    "change-store.mjs",
+    "change-view.js",
+    "changes.mjs",
     "cli.mjs",
     "codex-receiver.mjs",
     "client.js",
@@ -24,13 +28,14 @@
     "fold.d.mts",
     "index.d.ts",
     "receiver.mjs",
+    "snapshot.mjs",
     "store.mjs",
     "vite-plugin.mjs",
     "skills/apply-page-edits/SKILL.md"
   ],
   "scripts": {
-    "test": "node test/fixture-test.mjs && node --test test/codex-receiver-test.mjs test/clear-test.mjs",
-    "test:browser": "node test/e2e.mjs",
+    "test": "node test/fixture-test.mjs && node --test test/codex-receiver-test.mjs test/clear-test.mjs test/change-view-test.mjs",
+    "test:browser": "node test/e2e.mjs && node test/change-view-e2e.mjs",
     "test:plugin": "claude plugin test ."
   },
   "engines": { "node": ">=18" },

@@ -84,6 +84,41 @@ inbox, so it survives a reload or receiver restart. Once a note is **Applying**,
 or silently undone. If it starts as you click, the page tells you it could not be cleared.
 Update the page package and receiver/plugin together to **0.2.0**: new notes use format 2 for this behavior.
 
+## See what changed
+
+When a session applies your comments to a prototype, the page shows exactly what changed. Each
+changed spot gets a thin outline and a small number. The list in the corner gives every change in
+plain words, and each number opens a card: **Before**, **Now** and **You asked**, with a picture of
+the old version when the layout changed. It covers words, layout and what happens when you click
+something. The page itself always shows the new version.
+
+![The change view: numbered outlines on a page, a card for change 2 with its before picture, and the list in the corner ending with the one change nobody asked for](docs/change-view.png)
+
+A change no comment asked for is never hidden. It is marked **!** and "not asked for", with a dashed
+outline in orange, and the list ends by asking whether to keep it or undo it. When there is none,
+the list ends **Nothing else changed**. The session can only finish once every edit in the source
+belongs to a change it recorded, so that line is checked, not promised.
+
+The numbers and the list work from the keyboard: Tab to a change, Enter opens its card, Escape
+closes it and returns you to where you were. **Hide marks** clears the outlines; the list stays.
+Every number says its meaning in words as well as colour.
+
+The session does this with the apply-page-edits skill (its *Show what changed* steps), in rounds:
+
+```bash
+npx page-edits round start                       # before the first edit: keeps the source as it is
+npx page-edits picture --page / --text "Plans"   # before a layout edit: the open page takes a picture
+echo '{…}' | npx page-edits change add           # one change, in plain words, with your words quoted
+npx page-edits round check                       # what in the source no recorded change explains
+npx page-edits round finish                      # refuses while anything is unexplained
+npx page-edits changes                           # the list, in the words the page shows
+```
+
+The record sits beside the notes: `.page-edits/changes.jsonl`, pictures in `.page-edits/before/`,
+and the kept source in `.page-edits/rounds/` and `.page-edits/kept/` (the last five rounds). Git
+ignores all of it. A picture is the page's own markup drawn into an image; it runs nothing, and web
+fonts and background images in it fall back to plain ones.
+
 ## Codex: an explicit CLI watch
 
 The manual Codex receiver uses an existing session in the site's folder. It requires a Codex CLI
@@ -217,8 +252,8 @@ Each takes `--inbox <path>` when the notes are not in the default place.
 ## Develop
 
 ```bash
-npm test                 # finder, inbox, plugin and receiver
-npm run test:browser     # the box in a real browser (needs Playwright, see below)
+npm test                 # finder, inbox, plugin, receiver and the change view's record
+npm run test:browser     # the box and the change view in a real browser (needs Playwright, see below)
 npm run test:plugin      # the /page-edits command, with Claude Code's plugin test kit
 ```
 

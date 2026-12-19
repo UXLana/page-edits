@@ -359,7 +359,14 @@ try {
   pass("the Vite plugin runs on the dev server only, says where notes go, and keeps its watcher off the inbox");
 
   // The watcher leaves a custom inbox's file alone, never the folder around it.
-  assert.deepEqual(pageEdits({ inbox: "src/notes.jsonl" }).config({ root: home }).server.watch.ignored, [join(home, "src", "notes.jsonl")]);
+  assert.deepEqual(pageEdits({ inbox: "src/notes.jsonl" }).config({ root: home }).server.watch.ignored, [
+    join(home, "src", "notes.jsonl"),
+    // The change view's record beside it, under the inbox's name.
+    join(home, "src", "notes.changes.jsonl"),
+    `${join(home, "src", "notes.before")}/**`,
+    `${join(home, "src", "notes.rounds")}/**`,
+    `${join(home, "src", "notes.kept")}/**`,
+  ]);
   assert.notEqual(siteKey("web", "/one/web"), siteKey("web", "/two/web"));
   assert.match(siteKey("web", "/one/web"), /^web-[0-9a-f]{8}$/);
   pass("a custom inbox is unwatched by itself, and two sites with one folder name keep their outboxes apart");

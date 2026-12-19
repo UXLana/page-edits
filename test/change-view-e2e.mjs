@@ -46,7 +46,7 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
     <article class="plan"><h2>Mock inspection</h2><p>A full day, run the way an inspector would run it.</p></article>
   </section>
   <p id="cta"><button id="book" type="button">Book a visit</button></p>
-  <p class="help">Questions? Call the visits team on 0800 555 0134.</p>
+  <p class="help">Questions? Call the visits team on 555-0134.</p>
 </main>
 <script type="module" src="/__page-edits/client.js"></script></body></html>`;
 
